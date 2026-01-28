@@ -1,0 +1,10 @@
+fastapi
+uvicorn
+pymongo
+python-dotenv
+python-multipart
+python-jose
+passlib
+pydantic[email]
+pyJWT[crypto]
+bcrypt==4.0.1
