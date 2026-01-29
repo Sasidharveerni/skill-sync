@@ -40,10 +40,11 @@ import {
 } from 'lucide-react'
 import Header from './Header'
 import Footer from './Footer'
+import { useNavigate } from 'react-router'
 
 function HomePage() {
   
-
+const navigate = useNavigate()
   const features = [
     {
       icon: <Users className="h-8 w-8" />,
@@ -166,7 +167,9 @@ function HomePage() {
                   No money exchanged—just pure skill sharing.
                 </p>
                 <div className="flex flex-col sm:flex-row gap-4">
-                  <button className="px-8 py-3 bg-gradient-to-r from-blue-500 to-purple-600 text-white rounded-full hover:shadow-xl transition-all duration-300 transform hover:-translate-y-1 font-semibold flex items-center justify-center">
+                  <button className="px-8 py-3 bg-gradient-to-r from-blue-500 to-purple-600 text-white rounded-full hover:shadow-xl transition-all duration-300 transform hover:-translate-y-1 font-semibold flex items-center justify-center"
+                  onClick={() => navigate('/register')}
+                  >
                     Get Started Free
                     <ArrowRight className="ml-2 h-5 w-5" />
                   </button>

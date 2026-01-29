@@ -1,13 +1,15 @@
 import React, { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { User, Mail, Lock, Eye, EyeOff, Plus, X, ArrowLeft, MessageCircle, Users, Target } from 'lucide-react'
-
+import { User, Mail, Lock, Eye, EyeOff, Plus, X, ArrowLeft, MessageCircle, Users, Target, MapPin, Phone } from 'lucide-react'
+import axios from 'axios'
 function Register() {
   const navigate = useNavigate()
   const [formData, setFormData] = useState({
     username: '',
     email: '',
     password: '',
+    location: '',
+    mobile: '',
     skills: [],
     lookingFor: '',
     friends: []
@@ -50,18 +52,57 @@ function Register() {
   const handleRemoveFriend = (friend) => {
     setFormData({...formData, friends: formData.friends.filter(f => f !== friend)})
   }
+// 1. Add the missing state variables
+const [loading, setLoading] = useState(false);
+const [error, setError] = useState('');
 
-  const handleSubmit = (e) => {
-    e.preventDefault()
-    console.log('Registration data:', formData)
-    // Simulate successful registration
-    localStorage.setItem('isLoggedIn', 'true')
-    localStorage.setItem('user', JSON.stringify({
-      id: '1',
-      ...formData
-    }))
-    navigate('/profile')
+const handleSubmit = async (e) => {
+  e.preventDefault();
+  setLoading(true);
+  setError('');
+
+  try {
+    // 2. Map the data to match your FastAPI Pydantic Model
+    const payload = {
+      username: formData.username,
+      email: formData.email,
+      password: formData.password,
+      skills: formData.skills,
+      // Wrap lookingFor in an array to match List[str]
+      looking_for: [formData.lookingFor], 
+      // Note: your backend UserCreate doesn't have a 'friends' field, 
+      // so we exclude it from the registration payload for now.
+    };
+
+    // 3. Use axios directly or define your 'api' instance
+    const response = await axios.post('http://localhost:8000/api/auth/register', payload);
+
+    const { access_token, user } = response.data;
+
+    localStorage.setItem('token', access_token);
+    localStorage.setItem('isLoggedIn', 'true');
+    localStorage.setItem('user', JSON.stringify(user));
+    
+    // Set global header for future requests
+    axios.defaults.headers.common['Authorization'] = `Bearer ${access_token}`;
+
+    navigate('/profile');
+  } catch (err) {
+    console.error('Registration error:', err);
+    const message = err.response?.data?.detail;
+    
+    // Handle the case where 'detail' is an array (Pydantic validation errors)
+    setError(Array.isArray(message) ? message[0].msg : message || 'Registration failed');
+  } finally {
+    setLoading(false);
   }
+};
+
+{error && (
+  <div className="mb-4 p-3 bg-red-100 border border-red-400 text-red-700 rounded-lg">
+    {error}
+  </div>
+)}
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-blue-50 to-purple-50 flex items-center justify-center p-4">
@@ -106,6 +147,8 @@ function Register() {
                   />
                 </div>
               </div>
+
+
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">
@@ -155,6 +198,44 @@ function Register() {
                 Must be at least 8 characters with uppercase, lowercase, and numbers
               </p>
             </div>
+
+            <div>
+  <label className="block text-sm font-medium text-gray-700 mb-2">
+    Mobile
+  </label>
+  <div className="relative">
+    <Phone className="absolute left-3 top-1/2 transform -translate-y-1/2 h-5 w-5 text-gray-400" />
+    <input
+      type="tel"
+      value={formData.mobile}
+      onChange={(e) =>
+        setFormData({ ...formData, mobile: e.target.value })
+      }
+      className="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
+      placeholder="+91 98765 43210"
+    />
+  </div>
+</div>
+
+
+        <div>
+  <label className="block text-sm font-medium text-gray-700 mb-2">
+    Location
+  </label>
+  <div className="relative">
+    <MapPin className="absolute left-3 top-1/2 transform -translate-y-1/2 h-5 w-5 text-gray-400" />
+    <input
+      type="text"
+      value={formData.location}
+      onChange={(e) =>
+        setFormData({ ...formData, location: e.target.value })
+      }
+      className="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
+      placeholder="Hyderabad, India"
+    />
+  </div>
+</div>
+
 
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-2 flex items-center">

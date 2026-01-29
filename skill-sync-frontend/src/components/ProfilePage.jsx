@@ -7,106 +7,85 @@ import {
   Shield, Zap, BookOpen, Heart, Edit
 } from 'lucide-react'
 
+import axios from 'axios'
+
+const API_BASE = "http://localhost:8000"
+
 function ProfilePage() {
   const [userData, setUserData] = useState(null)
-  const [pendingRequests, setPendingRequests] = useState([
-    {
-      id: 1,
-      userId: 'user101',
-      username: 'Alex Chen',
-      skills: ['React.js', 'Node.js'],
-      wantsToLearn: ['UI/UX Design'],
-      matchScore: 92,
-      date: '2 hours ago',
-      status: 'pending'
-    },
-    {
-      id: 2,
-      userId: 'user102',
-      username: 'Sarah Johnson',
-      skills: ['Digital Marketing'],
-      wantsToLearn: ['Data Science'],
-      matchScore: 88,
-      date: '1 day ago',
-      status: 'pending'
+  const [pendingRequests, setPendingRequests] = useState([])
+  const [friends, setFriends] = useState([])
+  const [activeTab, setActiveTab] = useState("overview")
+  const [loading, setLoading] = useState(true)
+
+  const token = localStorage.getItem("token")
+
+  const axiosInstance = axios.create({
+    baseURL: API_BASE,
+    headers: {
+      Authorization: `Bearer ${token}`
     }
-  ])
-  const [friends, setFriends] = useState([
-    {
-      id: 1,
-      userId: 'user201',
-      username: 'Maria Garcia',
-      skills: ['UI/UX Design'],
-      skillsLearned: ['React.js'],
-      status: 'active',
-      lastActive: 'Online now'
-    },
-    {
-      id: 2,
-      userId: 'user202',
-      username: 'David Kim',
-      skills: ['Python', 'ML'],
-      skillsLearned: ['Digital Marketing'],
-      status: 'active',
-      lastActive: '2 hours ago'
-    }
-  ])
-  const [activeTab, setActiveTab] = useState('overview')
+  })
 
   useEffect(() => {
-    // Load user data from localStorage
-    const storedUser = localStorage.getItem('user')
-    if (storedUser) {
-      setUserData(JSON.parse(storedUser))
+    const loadData = async () => {
+      try {
+        const [userRes, pendingRes, friendsRes] = await Promise.all([
+          axiosInstance.get("/api/auth/me"),
+          axiosInstance.get("/api/matches/pending"),
+          axiosInstance.get("/api/friends")
+        ])
+
+        setUserData(userRes.data)
+        setPendingRequests(pendingRes.data)
+        setFriends(friendsRes.data)
+      } catch (err) {
+        console.error("Error loading profile data:", err)
+      } finally {
+        setLoading(false)
+      }
     }
+
+    loadData()
   }, [])
 
-  const handleAcceptRequest = (requestId) => {
-    const request = pendingRequests.find(r => r.id === requestId)
-    if (request) {
-      // Move to friends list
-      setFriends([...friends, {
-        id: Date.now(),
-        userId: request.userId,
-        username: request.username,
-        skills: request.skills,
-        skillsLearned: [],
-        status: 'active',
-        lastActive: 'Just now'
-      }])
-      
-      // Remove from pending
-      setPendingRequests(pendingRequests.filter(r => r.id !== requestId))
-      
-      // Show success message
-      alert(`Accepted match request from ${request.username}`)
+  console.log(pendingRequests)
+
+  const stats = [ { label: 'Skills Taught', value: '12', icon: <Award className="h-5 w-5" />, color: 'from-blue-500 to-blue-600' }, { label: 'Skills Learned', value: '8', icon: <BookOpen className="h-5 w-5" />, color: 'from-purple-500 to-purple-600' }, { label: 'Total Matches', value: '20', icon: <Users className="h-5 w-5" />, color: 'from-green-500 to-green-600' }, { label: 'Success Rate', value: '94%', icon: <TrendingUp className="h-5 w-5" />, color: 'from-orange-500 to-orange-600' }, ]
+
+  const handleAcceptRequest = async (matchId) => {
+    try {
+      await axiosInstance.post(`/api/matches/${matchId}/accept`)
+
+      const acceptedMatch = pendingRequests.find(m => m.id === matchId)
+
+      setPendingRequests(prev => prev.filter(m => m.id !== matchId))
+      setFriends(prev => [...prev, acceptedMatch])
+
+    } catch (err) {
+      console.error("Error accepting match:", err)
     }
   }
 
-  const handleRejectRequest = (requestId) => {
-    const request = pendingRequests.find(r => r.id === requestId)
-    if (request) {
-      setPendingRequests(pendingRequests.filter(r => r.id !== requestId))
-      alert(`Rejected match request from ${request.username}`)
+  const handleRejectRequest = async (matchId) => {
+    try {
+      await axiosInstance.post(`/api/matches/${matchId}/reject`)
+      setPendingRequests(prev => prev.filter(m => m.id !== matchId))
+    } catch (err) {
+      console.error("Error rejecting match:", err)
     }
   }
 
-  const handleRemoveFriend = (friendId) => {
-    const friend = friends.find(f => f.id === friendId)
-    if (friend) {
-      setFriends(friends.filter(f => f.id !== friendId))
-      alert(`Removed ${friend.username} from friends list`)
+  const handleRemoveFriend = async (friendId) => {
+    try {
+      await axiosInstance.delete(`/api/friends/${friendId}`)
+      setFriends(prev => prev.filter(f => f.id !== friendId))
+    } catch (err) {
+      console.error("Error removing friend:", err)
     }
   }
 
-  const stats = [
-    { label: 'Skills Taught', value: '12', icon: <Award className="h-5 w-5" />, color: 'from-blue-500 to-blue-600' },
-    { label: 'Skills Learned', value: '8', icon: <BookOpen className="h-5 w-5" />, color: 'from-purple-500 to-purple-600' },
-    { label: 'Total Matches', value: '20', icon: <Users className="h-5 w-5" />, color: 'from-green-500 to-green-600' },
-    { label: 'Success Rate', value: '94%', icon: <TrendingUp className="h-5 w-5" />, color: 'from-orange-500 to-orange-600' },
-  ]
-
-  if (!userData) {
+  if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <div className="text-center">
@@ -395,7 +374,7 @@ function ProfilePage() {
                       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                         <div className="flex items-center space-x-4">
                           <div className="h-12 w-12 rounded-full bg-gradient-to-r from-blue-500 to-purple-500 flex items-center justify-center text-white font-bold">
-                            {request.username.charAt(0)}
+                            {request.username}
                           </div>
                           <div>
                             <h4 className="font-medium text-gray-900">{request.username}</h4>
@@ -410,7 +389,7 @@ function ProfilePage() {
                           <div className="flex flex-wrap gap-2">
                             <div className="flex items-center">
                               <span className="text-sm font-medium text-gray-700 mr-2">Can teach:</span>
-                              {request.skills.map((skill, idx) => (
+                              {request.skills && request.skills.map((skill, idx) => (
                                 <span key={idx} className="px-2 py-1 bg-green-50 text-green-700 text-xs rounded mr-1">
                                   {skill}
                                 </span>
@@ -418,7 +397,7 @@ function ProfilePage() {
                             </div>
                             <div className="flex items-center">
                               <span className="text-sm font-medium text-gray-700 mr-2">Wants to learn:</span>
-                              {request.wantsToLearn.map((skill, idx) => (
+                              {request.wantsToLearn && request.wantsToLearn.map((skill, idx) => (
                                 <span key={idx} className="px-2 py-1 bg-blue-50 text-blue-700 text-xs rounded mr-1">
                                   {skill}
                                 </span>
@@ -495,7 +474,7 @@ function ProfilePage() {
                       <div className="flex items-start justify-between mb-4">
                         <div className="flex items-center space-x-3">
                           <div className="h-10 w-10 rounded-full bg-gradient-to-r from-blue-500 to-purple-500 flex items-center justify-center text-white font-bold">
-                            {friend.username.charAt(0)}
+                            {friend.username}
                           </div>
                           <div>
                             <h4 className="font-medium text-gray-900">{friend.username}</h4>
@@ -517,7 +496,7 @@ function ProfilePage() {
                         <div>
                           <div className="text-xs font-medium text-gray-700 mb-1">Skills they taught you:</div>
                           <div className="flex flex-wrap gap-1">
-                            {friend.skillsLearned.map((skill, idx) => (
+                            {friend.skillsLearned && friend.skillsLearned.map((skill, idx) => (
                               <span key={idx} className="px-2 py-0.5 bg-blue-50 text-blue-700 text-xs rounded">
                                 {skill}
                               </span>

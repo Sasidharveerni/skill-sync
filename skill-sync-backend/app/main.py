@@ -10,7 +10,7 @@ from passlib.context import CryptContext
 from bson import ObjectId
 import os
 from dotenv import load_dotenv
-from pydantic import BaseModel, EmailStr, Field, validator
+from pydantic import BaseModel, EmailStr, field_validator, Field, validator
 import uuid
 
 # Load environment variables
@@ -23,17 +23,17 @@ app = FastAPI(
     version="1.0.0"
 )
 
-# CORS middleware
+# CORS middleware - IMPORTANT: Must be added before other middleware
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # In production, replace with specific origins
+    allow_origins=["*"],  # In production, replace with specific origins like ["http://localhost:5173"]
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 # MongoDB connection
-MONGODB_URL = os.getenv("MONGODB_URL")
+MONGODB_URL = os.getenv("MONGODB_URL", "mongodb://localhost:27017/")
 client = MongoClient(MONGODB_URL)
 db = client["skillsync_db"]
 
@@ -51,11 +51,12 @@ matches_collection.create_index([("requester_id", ASCENDING), ("recipient_id", A
 matches_collection.create_index([("status", ASCENDING)])
 friends_collection.create_index([("user_id", ASCENDING), ("friend_id", ASCENDING)], unique=True)
 
-# Security
-SECRET_KEY = os.getenv("SECRET_KEY", "secretkey")
+# Security - FIXED: Using only bcrypt to avoid the 72-byte limitation issue
+SECRET_KEY = os.getenv("SECRET_KEY", "your-secret-key-change-in-production")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 30
 
+# FIXED: Removed bcrypt_sha256 which was causing the password length issue
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 
@@ -76,10 +77,13 @@ class UserBase(BaseModel):
 class UserCreate(UserBase):
     password: str
     
-    @validator('password')
+    @field_validator('password')
     def validate_password(cls, v):
-        if len(v) < 6:  # Reduced for simplicity
+        if len(v) < 6:
             raise ValueError('Password must be at least 6 characters long')
+        # ADDED: Ensure password isn't too long for bcrypt (72 bytes max)
+        if len(v.encode('utf-8')) > 72:
+            raise ValueError('Password is too long (max 72 bytes)')
         return v
 
 class UserUpdate(BaseModel):
@@ -139,10 +143,30 @@ class SessionSchedule(BaseModel):
 
 # Helper functions
 def verify_password(plain_password, hashed_password):
-    return pwd_context.verify(plain_password, hashed_password)
+    """Verify a password against its hash"""
+    try:
+        # Truncate password to 72 bytes (bcrypt limitation)
+        if len(plain_password.encode('utf-8')) > 72:
+            password_bytes = plain_password.encode('utf-8')[:72]
+            plain_password = password_bytes.decode('utf-8', errors='ignore')
+        return pwd_context.verify(plain_password, hashed_password)
+    except Exception as e:
+        print(f"Password verification error: {e}")
+        return False
 
 def get_password_hash(password):
-    return pwd_context.hash(password)
+    """Hash a password for storing"""
+    try:
+        # Truncate password to 72 bytes (bcrypt limitation)
+        if len(password.encode('utf-8')) > 72:
+            password_bytes = password.encode('utf-8')[:72]
+            password = password_bytes.decode('utf-8', errors='ignore')
+        return pwd_context.hash(password)
+    except Exception as e:
+        print(f"Password hashing error: {e}")
+        raise
+
+
 
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None):
     to_encode = data.copy()
@@ -194,71 +218,96 @@ async def root():
 # Auth Routes
 @app.post("/api/auth/register", response_model=Token)
 async def register(user_data: UserCreate):
-    # Check if user already exists
-    existing_user = users_collection.find_one({"$or": [
-        {"email": user_data.email},
-        {"username": user_data.username}
-    ]})
-    
-    if existing_user:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Email or username already registered"
+    try:
+        # Check if user already exists
+        existing_user = users_collection.find_one({"$or": [
+            {"email": user_data.email},
+            {"username": user_data.username}
+        ]})
+        
+        if existing_user:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Email or username already registered"
+            )
+        
+        # Create user document
+        user_dict = user_data.dict()
+        user_dict["password_hash"] = get_password_hash(user_data.password)
+        del user_dict["password"]
+        
+        user_dict["is_active"] = True
+        user_dict["created_at"] = datetime.utcnow()
+        user_dict["updated_at"] = datetime.utcnow()
+        
+        # Insert user
+        result = users_collection.insert_one(user_dict)
+        user_dict["id"] = str(result.inserted_id)
+        
+        # Create access token
+        access_token = create_access_token(
+            data={"sub": str(result.inserted_id)}
         )
-    
-    # Create user document
-    user_dict = user_data.dict()
-    user_dict["password_hash"] = get_password_hash(user_data.password)
-    del user_dict["password"]
-    
-    user_dict["is_active"] = True
-    user_dict["created_at"] = datetime.utcnow()
-    user_dict["updated_at"] = datetime.utcnow()
-    
-    # Insert user
-    result = users_collection.insert_one(user_dict)
-    user_dict["id"] = str(result.inserted_id)
-    
-    # Create access token
-    access_token = create_access_token(
-        data={"sub": str(result.inserted_id)}
-    )
-    
-    return Token(
-        access_token=access_token,
-        token_type="bearer",
-        user=UserResponse(**user_dict)
-    )
+        
+        return Token(
+            access_token=access_token,
+            token_type="bearer",
+            user=UserResponse(**user_dict)
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"Registration error: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Registration failed"
+        )
 
 @app.post("/api/auth/login", response_model=Token)
 async def login(login_data: LoginRequest):
-    # Find user by email
-    user = users_collection.find_one({"email": login_data.email})
-    
-    if not user or not verify_password(login_data.password, user["password_hash"]):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid email or password"
+    try:
+        # Find user by email
+        user = users_collection.find_one({"email": login_data.email})
+        
+        if not user:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid email or password"
+            )
+        
+        # Verify password
+        if not verify_password(login_data.password, user["password_hash"]):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid email or password"
+            )
+        
+        if not user.get("is_active", True):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Account is deactivated"
+            )
+        
+        # Create access token
+        access_token = create_access_token(
+            data={"sub": str(user["_id"])}
         )
-    
-    if not user.get("is_active", True):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Account is deactivated"
+        
+        user_response = UserResponse(**{**user, "id": str(user["_id"])})
+        
+        return Token(
+            access_token=access_token,
+            token_type="bearer",
+            user=user_response
         )
-    
-    # Create access token
-    access_token = create_access_token(
-        data={"sub": str(user["_id"])}
-    )
-    
-    user_response = UserResponse(**{**user, "id": str(user["_id"])})
-    
-    return Token(
-        access_token=access_token,
-        token_type="bearer",
-        user=user_response
-    )
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"Login error: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Login failed"
+        )
 
 @app.get("/api/auth/me", response_model=UserResponse)
 async def get_current_user_profile(current_user: UserResponse = Depends(get_current_user)):
@@ -467,17 +516,23 @@ async def accept_match(match_id: str, current_user: UserResponse = Depends(get_c
     )
     
     # Add to friends
-    friends_collection.insert_one({
-        "user_id": match["requester_id"],
-        "friend_id": match["recipient_id"],
-        "created_at": datetime.utcnow()
-    })
+    try:
+        friends_collection.insert_one({
+            "user_id": match["requester_id"],
+            "friend_id": match["recipient_id"],
+            "created_at": datetime.utcnow()
+        })
+    except DuplicateKeyError:
+        pass  # Already friends
     
-    friends_collection.insert_one({
-        "user_id": match["recipient_id"],
-        "friend_id": match["requester_id"],
-        "created_at": datetime.utcnow()
-    })
+    try:
+        friends_collection.insert_one({
+            "user_id": match["recipient_id"],
+            "friend_id": match["requester_id"],
+            "created_at": datetime.utcnow()
+        })
+    except DuplicateKeyError:
+        pass  # Already friends
     
     # Create notification
     notification_data = {

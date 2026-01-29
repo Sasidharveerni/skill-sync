@@ -1,9 +1,12 @@
 import { Bell, Menu, MessageCircle, Search, User, X } from 'lucide-react'
 import React, { useState } from 'react'
+import { Link, useNavigate } from 'react-router'
 
 function Header() {
     const [isLoggedIn, setIsLoggedIn] = useState(false)
       const [isMenuOpen, setIsMenuOpen] = useState(false)
+
+      const navigate = useNavigate()
   return (
     <>
      {/* Header */}
@@ -25,12 +28,12 @@ function Header() {
 
             {/* Desktop Navigation */}
             <nav className="hidden md:flex items-center space-x-8">
-              <a href="#" className="text-gray-700 hover:text-blue-600 font-medium transition-colors">
-                Discover
-              </a>
-              <a href="#" className="text-gray-700 hover:text-blue-600 font-medium transition-colors">
-                Categories
-              </a>
+              <Link to="/skill" className="text-gray-700 hover:text-blue-600 font-medium transition-colors">
+                Skill Board
+              </Link>
+              <Link to="/profile" className="text-gray-700 hover:text-blue-600 font-medium transition-colors">
+                Profile
+              </Link>
               <a href="#" className="text-gray-700 hover:text-blue-600 font-medium transition-colors">
                 How it Works
               </a>
@@ -53,7 +56,9 @@ function Header() {
 
             {/* User Actions */}
             <div className="flex items-center space-x-4">
-              <button className="hidden md:block px-6 py-2 bg-gradient-to-r from-blue-500 to-purple-600 text-white rounded-full hover:shadow-lg transition-shadow font-medium">
+              <button className="hidden md:block px-6 py-2 bg-gradient-to-r from-blue-500 to-purple-600 text-white rounded-full hover:shadow-lg transition-shadow font-medium"
+              onClick={() => navigate('/register')}
+              >
                 Become a Mentor
               </button>
               
@@ -69,7 +74,9 @@ function Header() {
                   </div>
                 </div>
               ) : (
-                <button className="hidden md:flex items-center space-x-2 px-4 py-2 border border-blue-500 text-blue-600 rounded-full hover:bg-blue-50 transition-colors">
+                <button className="hidden md:flex items-center space-x-2 px-4 py-2 border border-blue-500 text-blue-600 rounded-full hover:bg-blue-50 transition-colors"
+                onClick={() => navigate('/login')}
+                >
                   <User className="h-5 w-5" />
                   <span>Sign In</span>
                 </button>
@@ -119,11 +126,15 @@ function Header() {
                 </a>
                 <div className="pt-4 border-t">
                   {isLoggedIn ? (
-                    <button className="w-full py-2 text-blue-600">
+                    <button className="w-full py-2 text-blue-600"
+                    onClick={() => navigate('/profile')}
+                    >
                       View Profile
                     </button>
                   ) : (
-                    <button className="w-full py-3 bg-gradient-to-r from-blue-500 to-purple-600 text-white rounded-lg">
+                    <button className="w-full py-3 bg-gradient-to-r from-blue-500 to-purple-600 text-white rounded-lg" 
+                    onClick={() => navigate('/login')}
+                    >
                       Sign In / Register
                     </button>
                   )}

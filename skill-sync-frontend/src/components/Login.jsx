@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Mail, Lock, Eye, EyeOff, LogIn, MessageCircle, ArrowLeft, CheckCircle } from 'lucide-react'
-
+import axios from 'axios'
 function Login() {
   const navigate = useNavigate()
   const [formData, setFormData] = useState({
@@ -11,20 +11,35 @@ function Login() {
   const [showPassword, setShowPassword] = useState(false)
   const [rememberMe, setRememberMe] = useState(false)
 
-  const handleSubmit = (e) => {
+
+
+const handleSubmit = async (e) => {
+  try {
     e.preventDefault()
-    console.log('Login data:', formData)
-    // Simulate successful login
-    localStorage.setItem('isLoggedIn', 'true')
-    localStorage.setItem('user', JSON.stringify({
-      id: '1',
-      name: 'John Doe',
+    
+    const response = await axios.post('http://localhost:8000/api/auth/login', {
       email: formData.email,
-      skills: ['React', 'Node.js'],
-      lookingFor: ['UI/UX Design', 'Python']
-    }))
+      password: formData.password
+    })
+
+    const { access_token, user } = response.data
+
+    // Store token and user data
+    localStorage.setItem('token', access_token)
+    localStorage.setItem('isLoggedIn', 'true')
+    localStorage.setItem('user', JSON.stringify(user))
+    
+    // Set default authorization header for future requests
+    axios.defaults.headers.common['Authorization'] = `Bearer ${access_token}`
+    
+    // Navigate to profile
     navigate('/profile')
+    
+  } catch (error) {
+    console.error('Login error:', error)
+    alert(error.response?.data?.detail || 'Error in logging in')
   }
+}
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-blue-50 to-purple-50 flex items-center justify-center p-4">
